@@ -53,6 +53,7 @@
    ```bash
    git clone https://github.com/sweetwisdom/rust-tree.git
    cd rust-tree
+   cargo check
    ```
 2. 编译项目：
    ```bash

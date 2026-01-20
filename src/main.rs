@@ -3,6 +3,19 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use ansi_term::Colour::{Blue, Green, White, Fixed};
+use ignore::gitignore::{Gitignore, GitignoreBuilder};
+
+fn default_ignores() -> Vec<&'static str> {
+    vec![".git", "node_modules", "dist", "target", ".idea", ".vscode", ".ignore"]
+}
+
+fn build_gitignore(root: &Path, ignores: Vec<&'static str>) -> Gitignore {
+    let mut builder = GitignoreBuilder::new(root);
+    for pattern in ignores {
+        let _ = builder.add_line(None, pattern);
+    }
+    builder.build().expect("Failed to build gitignore")
+}
 
 fn print_tree(
     path: &Path,
@@ -14,6 +27,8 @@ fn print_tree(
     full_path: bool,
     writer: &mut dyn Write,
     color: bool,
+    gitignore: &Gitignore,
+    root: &Path,
 ) {
     if let Some(max) = max_depth {
         if depth > max {
@@ -28,16 +43,30 @@ fn print_tree(
 
     let mut entries: Vec<_> = entries.filter_map(Result::ok).collect();
 
-    // 过滤隐藏文件
-    if !show_all {
-        entries.retain(|e| {
-            if let Some(name) = e.file_name().to_str() {
-                !name.starts_with('.')
-            } else {
-                true
+    // 使用 ignore 库过滤
+    entries.retain(|e| {
+        let entry_path = e.path();
+        let relative_path = entry_path.strip_prefix(root).ok();
+        
+        // 检查是否被忽略
+        if let Some(rel_path) = relative_path {
+            let matched = gitignore.matched_path_or_any_parents(rel_path, false);
+            if matched.is_ignore() {
+                return false;
             }
-        });
-    }
+        }
+        
+        // 过滤隐藏文件（如果未使用 -a 选项）
+        if !show_all {
+            if let Some(name) = e.file_name().to_str() {
+                if name.starts_with('.') {
+                    return false;
+                }
+            }
+        }
+        
+        true
+    });
 
     // 排序：目录优先，其次按名字
     entries.sort_by(|a, b| {
@@ -98,6 +127,8 @@ fn print_tree(
                 full_path,
                 writer,
                 color,
+                gitignore,
+                root,
             );
         }
     }
@@ -181,6 +212,10 @@ fn main() {
     let output = matches.get_one::<String>("output");
     let path = PathBuf::from(matches.get_one::<String>("path").unwrap());
 
+    // 构建忽略规则
+    let ignores = default_ignores();
+    let gitignore = build_gitignore(&path, ignores);
+
     if let Some(file) = output {
         let mut f = fs::File::create(file).expect("Unable to create file");
         writeln!(f, "{}", path.display()).unwrap();
@@ -194,6 +229,8 @@ fn main() {
             full_path,
             &mut f,
             false, // 文件输出不用彩色
+            &gitignore,
+            &path,
         );
     } else {
         let stdout = io::stdout();
@@ -209,6 +246,8 @@ fn main() {
             full_path,
             &mut handle,
             !no_color, // 默认启用彩色
+            &gitignore,
+            &path,
         );
     }
 }
