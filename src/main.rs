@@ -46,14 +46,20 @@ fn print_tree(
     // 使用 ignore 库过滤
     entries.retain(|e| {
         let entry_path = e.path();
+        let is_dir = entry_path.is_dir();
         let relative_path = entry_path.strip_prefix(root).ok();
         
         // 检查是否被忽略
         if let Some(rel_path) = relative_path {
-            let matched = gitignore.matched_path_or_any_parents(rel_path, false);
+            let matched = gitignore.matched_path_or_any_parents(rel_path, is_dir);
             if matched.is_ignore() {
                 return false;
             }
+        }
+
+        // 仅列出目录（如果使用 -d 选项）
+        if only_dirs && !is_dir {
+            return false;
         }
         
         // 过滤隐藏文件（如果未使用 -a 选项）
